@@ -4,6 +4,40 @@ A terminal morning briefing for one person: today's schedule, mail triage, to-do
 
 It is a personal tool, shared as a worked example of a human-in-the-loop agent workflow. Every action that changes something (archive, trash, add a to-do) is previewed, logged and undoable, and nothing runs without a tap or a keypress.
 
+## Screenshots
+
+All screenshots are the real app, rendered from this code with invented sample data.
+
+![Home: clock, weather, top three, to-dos, inbox and Hacker News](docs/screenshots/01-home.webp)
+
+### Dashboard: every view side by side
+
+![Dashboard with today's schedule, to-dos, reading list and email in one screen](docs/screenshots/02-dashboard.webp)
+
+### Email triage
+
+![Email view: to handle, unread and keep, trash candidates grouped by sender](docs/screenshots/03-email.webp)
+
+### Zoomed in
+
+<img src="docs/screenshots/04-dashboard-todos-and-email-zoom.webp" alt="Zoom on the dashboard's to-do list and email panes" width="420" align="right">
+
+The dashboard's to-do list and email panes. Mark junk, delete and undo sit above the table; every change is undoable.
+
+<br clear="right">
+
+![Home clock with the next event and a three-day forecast](docs/screenshots/05-home-clock-and-weather-zoom.webp)
+
+![Runs log: every action a schedule or Claude took, with time, job and result](docs/screenshots/06-runs-log-zoom.webp)
+
+The Runs view logs everything a schedule or Claude did, so nothing happens out of sight.
+
+### On a phone
+
+Narrow terminals swap the sidebar for a row of view icons.
+
+<img src="docs/screenshots/07-phone-home.webp" alt="Home screen at phone width" width="300"> <img src="docs/screenshots/08-phone-email.webp" alt="Email view at phone width" width="300">
+
 ## What is in here
 
 - `today_tui.py`: the Textual app. Eight views, keyboard-driven, works at laptop and phone widths.
