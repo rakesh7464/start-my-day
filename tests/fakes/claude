@@ -1,0 +1,27 @@
+#!/usr/bin/python3
+"""Stand-in for claude: answers with tool results driven by ~/stub.json."""
+import json, re, sys, time
+from pathlib import Path
+home = Path.home()
+cfg = json.loads((home / "stub.json").read_text()) if (home / "stub.json").exists() else {}
+prompt = sys.stdin.read()
+tool = re.search(r"Call (\S+) once", prompt).group(1)
+ids = [l for l in prompt.splitlines() if re.fullmatch(r"[0-9a-f]+", l)]
+short = tool.split("__")[-1]
+with (home / "calls.log").open("a") as f:
+    f.write(json.dumps([short, ids]) + "\n")
+if short != "get_thread":
+    time.sleep(cfg.get("delay", 0))
+if short in cfg.get("crash", []):
+    sys.exit(1)
+calls = ids + (cfg.get("extra", []) if short == "trash_thread" else [])
+for n, i in enumerate(calls):
+    args = {"threadId": i}
+    out = "ok"
+    if short == "get_thread":
+        args["messageFormat"] = "METADATA_ONLY"
+        out = json.dumps({"messages": [{"labelIds": [] if i in cfg.get("read", []) else ["UNREAD"]}]})
+    print(json.dumps({"message": {"content": [{"type": "tool_use", "id": str(n), "name": tool, "input": args}]}}))
+    print(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": str(n),
+          "content": out, "is_error": i in cfg.get("fail", [])}]}}))
+print(json.dumps({"type": "result", "result": "done"}))

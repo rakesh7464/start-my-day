@@ -1,0 +1,14 @@
+[Unit]
+Description=Today Telegram bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=exedev
+WorkingDirectory=/home/exedev/start-my-day
+ExecStart=/usr/bin/python3 -I /home/exedev/start-my-day/telegram_bot.py run
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Today Shortcut endpoint (texts from the iPhone)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=exedev
+WorkingDirectory=/home/exedev/start-my-day
+ExecStart=/usr/bin/python3 -I /home/exedev/start-my-day/shortcut_server.py run
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/exedev/.local/share/today /home/exedev/.config/today
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
