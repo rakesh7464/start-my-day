@@ -1,6 +1,6 @@
 """Reading the time out of a reminder, and keeping reminders and event heads-ups."""
 import os, shutil, sys, tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 home = Path(tempfile.mkdtemp(prefix="today-test-"))
@@ -36,20 +36,21 @@ try:
             pass
 
     # add, list in time order, cancel, snooze, due, send once, old ones dropped
-    first = reminders.add("in 5 minutes first", now)
-    second = reminders.add("in 1 minute second", now)
+    live = datetime.now().replace(second=0, microsecond=0)  # the store prunes by the real clock, so use it here
+    first = reminders.add("in 5 minutes first", live)
+    second = reminders.add("in 1 minute second", live)
     assert [i["text"] for i in reminders.waiting()] == ["second", "first"]
     assert reminders.cancel(first["id"])["text"] == "first" and reminders.cancel(first["id"]) is None
-    assert reminders.due(now) == [] and [i["text"] for i in reminders.due(datetime(2026, 12, 3, 16, 2))] == ["second"]
-    copy = reminders.snooze(second["id"], 10, now)
-    assert copy["text"] == "second" and copy["at"] == datetime(2026, 12, 3, 16, 10).timestamp()
+    assert reminders.due(live) == [] and [i["text"] for i in reminders.due(live + timedelta(minutes=2))] == ["second"]
+    copy = reminders.snooze(second["id"], 10, live)
+    assert copy["text"] == "second" and copy["at"] == (live + timedelta(minutes=10)).timestamp()
     reminders.mark_sent(second["id"])
     assert [i["id"] for i in reminders.waiting()] == [copy["id"]] and reminders.get(second["id"])["sent"]
     assert reminders.snooze(999, 5) is None
     assert reminders.attempt(copy["id"]) == 1 and reminders.attempt(copy["id"]) == 2
     try:
         for n in range(reminders.MAX_OPEN + 1):
-            reminders.add(f"in 1 hour r{n}", now)
+            reminders.add(f"in 1 hour r{n}", live)
         raise AssertionError("no limit")
     except ValueError:
         pass
