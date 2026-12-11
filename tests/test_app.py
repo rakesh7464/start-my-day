@@ -207,6 +207,21 @@ async def main():
         await command(pilot, app, "/todo")
         await command(pilot, app, "/wait refund from vendor")
         assert item("refund from vendor")["wait"]
+        # save a link to read later from inside the app
+        before = len(reading_list.unread())
+        await command(pilot, app, "/read https://example.com/post worth a look")
+        saved = [i for i in reading_list.unread() if i["url"] == "https://example.com/post"]
+        assert len(saved) == 1 and saved[0]["reason"] == "worth a look", saved
+        assert len(reading_list.unread()) == before + 1
+        await command(pilot, app, "/read https://example.com/post")  # already saved: no copy
+        assert len(reading_list.unread()) == before + 1
+        await command(pilot, app, "/read not a link")  # no link: nothing saved
+        assert len(reading_list.unread()) == before + 1
+        await pilot.press("l"); await pilot.pause()
+        assert app.query_one("#prompt").value == "/read ", app.query_one("#prompt").value
+        await pilot.press("escape"); await pilot.pause()
+        reading_list.undo()  # undo the saved link
+        assert len(reading_list.unread()) == before
         # mark several, delete, undo
         go("call dentist"); await pilot.press("v")
         go("refund from vendor"); await pilot.press("v")

@@ -79,6 +79,7 @@ LEFT = ("today", "reading")
 COMMANDS = {
     "/todo": "add: /todo call dentist fri #home",
     "/wait": "track something you're waiting on",
+    "/read": "save a link to read later: /read https://… why",
     "/delete": "delete what is marked",
     "/undo": "undo the last change",
     "/sync": "rebuild the briefing",
@@ -104,6 +105,7 @@ HACKER NEWS
   c       open its comments
 TO-DOS
   a       add (fri, #home, *, a; b)
+  l       save a link to read later (or /read)
   p       paste texts: only the to-dos are offered
   space   done
   enter   all actions (or tap)
@@ -657,6 +659,7 @@ class Today(App):
         *[Binding(number, f"show('{name}')", show=False) for name, (number, *_) in VIEWS.items()],
         Binding("a", "add", show=False),
         Binding("p", "paste", show=False),
+        Binding("l", "save_link", show=False),
         Binding("slash", "command", show=False),
         Binding("u", "undo", show=False),
         Binding("r", "refresh", show=False),
@@ -1278,6 +1281,18 @@ class Today(App):
         self.home.query_one("#reading").border_subtitle = (
             f" {count} link{'s' if count != 1 else ''} " if count else "")
 
+    def save_link(self, words):
+        """/read https://example.com/a why: save a link to the reading list, the words are the reason."""
+        url, reason = reading_list.split_words(words)
+        if not url:
+            self.notify("Add a link that starts with http:// or https://, such as /read https://example.com")
+            return
+        known = any(i["url"] == url for i in reading_list.unread())
+        item = reading_list.add(url, "", reason, source="app")
+        self.show_links()
+        self.show_tabs()
+        self.notify("Already saved." if known else f"Saved to read: {item['title'] or reading_list.host(url)}. u undoes it.")
+
     def highlighted_link(self):
         boxes = self.home.query_one("#links", OptionList)
         index = boxes.highlighted
@@ -1606,6 +1621,9 @@ class Today(App):
     def action_command(self):
         self.open_prompt("/")
 
+    def action_save_link(self):
+        self.open_prompt("/read ")
+
     @work
     async def action_paste(self):
         tasks = await self.push_screen_wait(PasteSheet())
@@ -1706,6 +1724,8 @@ class Today(App):
                     self.notify(f"Added {names}" if len(added) == 1 else f"Added {len(added)}: {names}")
             self.focus_panel("todos")
             self.show_todos()
+        elif command == "/read":
+            self.save_link(rest)
         elif command in ("/todo", "/wait"):
             self.only = None
             self.focus_panel("todos")
@@ -1737,7 +1757,7 @@ class Today(App):
             field.value = words
             field.cursor_position = len(words)
             field.focus()
-        elif name in ("/todo", "/wait"):  # needs the text, or shows the list on Return
+        elif name in ("/todo", "/wait", "/read"):  # needs the text, or shows the list on Return
             self.open_prompt(f"{name} ")
         else:
             self.close_prompt()
