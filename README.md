@@ -187,4 +187,4 @@ Then ask Claude things like "what's on today?" or "add 'book dentist' to my to-d
 
 ## License
 
-No license is granted yet. Read it freely; ask before reusing.
+MIT. See [LICENSE](LICENSE).
