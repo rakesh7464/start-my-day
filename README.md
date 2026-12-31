@@ -38,6 +38,10 @@ Narrow terminals swap the sidebar for a row of view icons.
 
 <img src="docs/screenshots/07-phone-home.webp" alt="Home screen at phone width" width="300"> <img src="docs/screenshots/08-phone-email.webp" alt="Email view at phone width" width="300">
 
+## Showcase deck
+
+A 13-slide walk-through of how this was built: [PDF](docs/showcase/Start-My-Day-showcase.pdf), or [download the slide file](docs/showcase/Start-My-Day-showcase.html?raw=1) and open it in a browser (arrow keys move, N shows speaker notes, F is full screen; it works offline).
+
 ## What is in here
 
 - `today_tui.py`: the Textual app. Eight views, keyboard-driven, works at laptop and phone widths.
