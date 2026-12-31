@@ -289,6 +289,15 @@ async def main():
         await until(pilot, lambda: not any(i and i["text"] == "from the phone" for i in app.todo_rows))
     print("sync ok")
 
+    # a failed refresh says what to do in plain words
+    problem = today_tui.refresh_problem
+    assert "claude, then /login" in problem('... run `claude login` to sign in again, or use `claude setup-token` ...')
+    assert "/mcp" in problem("Calendar not read (Family). Run claude, then /mcp, to check it.")
+    assert "cleanup.py login" in problem("Gmail sign-in needed. Run: cleanup.py login")
+    assert problem("") == "Refresh failed. Press r to try again."
+    assert today_tui.find_command("/ref") == "/refresh" and today_tui.find_command("/s") == "/sync"
+    print("refresh messages ok")
+
     # pasted texts: only the lines that look like tasks are offered, and nothing saves until Add
     app = today_tui.Today()
     async with app.run_test(size=(150, 40)) as pilot:
@@ -432,13 +441,18 @@ async def main():
     app = today_tui.Today()
     async with app.run_test(size=(150, 40)) as pilot:
         await pilot.pause()
-        assert str(app.query_one("#sync").render()) == "briefing 06:31"
+        assert str(app.query_one("#sync").render()) == "⟳ Refresh · updated 06:31"
+        clicked = []
+        app.action_refresh = lambda: clicked.append(True)  # the label is a button
+        await pilot.click("#sync", offset=(2, 0)); await pilot.pause()
+        assert clicked, "clicking Refresh did not refresh"
+        del app.action_refresh
         for spot in ("#topbar", "#greeting"):
             words = str(app.query_one(spot).render())
             assert "now: Workshop until 3:00p" in words, words
         today_tui.page_path().unlink()
         app.show_page(); await pilot.pause()
-        assert str(app.query_one("#sync").render()) == "no briefing"
+        assert str(app.query_one("#sync").render()) == "⟳ Refresh · no briefing yet"
         assert "now:" not in str(app.query_one("#topbar").render())
     # a busy top bar: "N emails" before the next event goes; a long running event keeps its end time
     class Early(real_datetime):

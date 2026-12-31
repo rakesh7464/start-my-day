@@ -115,7 +115,7 @@ uv run --script today_tui.py
 
 The first build also works out your own address and your frequent contacts from your sent mail (saved in `~/.local/share/today/contacts.json`), so it takes a minute or two. If a section fails, the page starts with a **Warning** line that says what went wrong. "Calendar not read" usually means a connector is off: run `claude`, then `/mcp`.
 
-At this point the app can show your day, to-dos, reading list, Hacker News and weather, and list email. Press `?` in the app for every key.
+At this point the app can show your day, to-dos, reading list, Hacker News and weather, and list email. To pull in the latest information at any time, press `r` or click **⟳ Refresh** in the bottom-right corner. Press `?` in the app for every key.
 
 ### 5. Let it change Gmail (optional)
 

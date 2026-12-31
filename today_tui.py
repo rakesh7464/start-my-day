@@ -82,7 +82,8 @@ COMMANDS = {
     "/read": "save a link to read later: /read https://… why",
     "/delete": "delete what is marked",
     "/undo": "undo the last change",
-    "/sync": "rebuild the briefing",
+    "/refresh": "pull in the latest calendar, email, weather and news",
+    "/sync": "the same as /refresh",
     "/layout": "reset panel sizes",
     "/home": "the Home screen",
     "/news": "Hacker News",
@@ -120,7 +121,7 @@ EMAIL
   o  d    open in Gmail, delete marked
 ANYWHERE
   /       command
-  u  r    undo, sync
+  u  r    undo, refresh (latest calendar, email, news)
   ?  q    keys, quit
 ADDING
   call dentist fri #home *
@@ -247,11 +248,11 @@ def mail_data():
             email(item)
             important.add(item["thread"])
     else:
-        notes.append("No to-handle list yet. Press r to sync.")
+        notes.append("No to-handle list yet. Press r to refresh.")
 
     pending = cleanup.load(cleanup.PENDING)
     if not pending or "total" not in pending:
-        notes.append("No unread list yet. Press r to sync.")
+        notes.append("No unread list yet. Press r to refresh.")
         return rows, notes, groups, important, me
     pending, me = cleanup.visible(pending), pending["me"]
     # a thread already shown under TO HANDLE is not listed again
@@ -281,6 +282,20 @@ def mail_data():
 def clock(minutes):
     hour, minute = divmod(minutes, 60)
     return f"{hour % 12 or 12}:{minute:02d}{'a' if hour < 12 else 'p'}"
+
+
+def refresh_problem(output):
+    """A plain-English reason a refresh failed, with what to do about it."""
+    text = output.lower()
+    if "gmail sign-in" in text:
+        return "Gmail needs signing in again. Run: python3 cleanup.py login"
+    if "login" in text or "setup-token" in text or "authenticat" in text:
+        return "Claude's sign-in has expired. In a terminal run: claude, then /login. Then press r."
+    if "calendar not read" in text or "was not fully searched" in text or "/mcp" in text:
+        return "Google Calendar or Gmail isn't connected. In a terminal run: claude, then /mcp."
+    if "timed out" in text or "timeout" in text:
+        return "It took too long; the network may be slow. Press r to try again."
+    return output.strip()[-200:] or "Refresh failed. Press r to try again."
 
 
 def find_command(word):
@@ -1147,11 +1162,14 @@ class Today(App):
         home.query_one("#mode", Static).update(mode)
         sync = home.query_one("#sync", Static)
         if self.building:
-            status = SPINNER[self.spin % len(SPINNER)] + " syncing"
+            status = SPINNER[self.spin % len(SPINNER)] + " refreshing…"
+            sync.update(status)
         else:
-            status = f"briefing {self.built}" if self.built else "no briefing"
-        sync.update(status)
-        sync.display = not self.narrow or bool(self.building)
+            when = f"updated {self.built}" if self.built else "no briefing yet"
+            status = f"⟳ Refresh · {when}" if not self.narrow else "⟳ Refresh"
+            sync.update(f"[@click=app.refresh][bold {KEY}]⟳ Refresh[/][/]"
+                        + ("" if self.narrow else f" · {escape(when)}"))
+        sync.display = True
         if focused in ("prompt", "add"):
             items = [("enter", "save" if self.editing else "run" if focused == "prompt" else "add",
                       None), ("esc", "cancel", "back")]
@@ -1188,7 +1206,7 @@ class Today(App):
                 if undo:
                     items.append(("u", f"undo {undo[1]}", "undo"))
                 items += [("1-8", "views", None), ("m", "sidebar", "sidebar"),
-                          ("/", "command", "command"), ("r", "sync", "refresh")]
+                          ("/", "command", "command"), ("r", "refresh", "refresh")]
             items += [("?", "keys", "keys"), ("q", "quit", "quit")]
         width = max(16, self.size.width - cell_len(mode) - 4
                     - (cell_len(status) + 2 if sync.display else 0))
@@ -1244,7 +1262,7 @@ class Today(App):
             if todo_list.import_texts(texted):
                 self.notify("New to-dos from your texts are on your list.")
         else:
-            schedule = reading = "No briefing yet. Press r to sync."
+            schedule = reading = "No briefing yet. Press r to refresh."
             self.events, self.built, self.page_words = [], None, ""
         home = self.home
         home.query_one("#schedule-text", Markdown).update(schedule)
@@ -1741,7 +1759,7 @@ class Today(App):
             self.action_show(command[1:])
         else:
             {"/delete": self.action_delete, "/undo": self.action_undo,
-             "/sync": self.action_refresh, "/keys": self.action_keys,
+             "/sync": self.action_refresh, "/refresh": self.action_refresh, "/keys": self.action_keys,
              "/layout": self.action_reset_layout}[command]()
 
     def on_option_list_option_selected(self, event):
@@ -2197,7 +2215,7 @@ class Today(App):
 
     def action_refresh(self):
         if self.building:
-            self.notify("Already syncing.")
+            self.notify("Already refreshing.")
             return
         self.building = True
         self.refresh_feeds(force=True)
@@ -2212,7 +2230,7 @@ class Today(App):
 
     @work
     async def build(self):
-        self.notify("Syncing your calendar, texts and email. This takes a minute or two.", timeout=10)
+        self.notify("Refreshing your calendar, email, weather and news. This takes a minute or two.", timeout=10)
         try:
             self.building = await asyncio.create_subprocess_exec(
                 PYTHON, *BUILD,
@@ -2220,11 +2238,17 @@ class Today(App):
                 stderr=asyncio.subprocess.STDOUT, start_new_session=True)
             output = (await self.building.communicate())[0].decode("utf-8", "replace").strip()
             if self.building.returncode:
-                self.notify(output[-300:] or "Sync failed.", severity="error",
-                            timeout=30, markup=False)
+                self.notify(refresh_problem(output), severity="error", timeout=30, markup=False)
             else:
                 self.show_page()
-                self.notify("Synced.")
+                warning = next((line for line in page_path().read_text().splitlines()
+                                if line.startswith("> **Warning:**")), None)
+                if warning:
+                    self.notify("Refreshed, but part is missing: "
+                                + refresh_problem(warning.removeprefix("> **Warning:** ")),
+                                severity="warning", timeout=20, markup=False)
+                else:
+                    self.notify(f"Up to date as of {datetime.now():%-I:%M %p}.")
         finally:
             # quitting cancels this task: stop the build and the Claude process it started
             process = self.building
