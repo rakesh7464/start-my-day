@@ -105,6 +105,7 @@ HACKER NEWS
   c       open its comments
 TO-DOS
   a       add (fri, #home, *, a; b)
+          (in Reading: save a link)
   l       save a link to read later (or /read)
   p       paste texts: only the to-dos are offered
   space   done
@@ -1158,6 +1159,7 @@ class Today(App):
                 items += [("#", "list", None), ("*", "star", None), ("fri", "due", None),
                           (";", "several", None)]
         else:
+            reading = (self.current if self.grid else self.view) == "reading"
             marked = (len(self.marked) + len(self.marked_todos)
                       + sum(len(self.groups[s]["ids"]) for s in self.marked_groups if s in self.groups))
             items = []
@@ -1165,7 +1167,7 @@ class Today(App):
                 items.append(("d", f"delete {marked}", "delete"))
             undo = self.next_undo()
             if self.narrow:  # on a phone, adding and undoing come first; taps do the rest
-                items.append(("a", "add", "add"))
+                items.append(("a", "add link" if reading else "add", "add"))
                 if undo:
                     items.append(("u", "undo", "undo"))
             if focused == "list":
@@ -1182,7 +1184,7 @@ class Today(App):
             elif focused == "nav":
                 items += [("enter", "open view", None)]
             if not self.narrow:
-                items.append(("a", "add", "add"))
+                items.append(("a", "add link" if reading else "add", "add"))
                 if undo:
                     items.append(("u", f"undo {undo[1]}", "undo"))
                 items += [("1-8", "views", None), ("m", "sidebar", "sidebar"),
@@ -1615,6 +1617,9 @@ class Today(App):
     # ----- the add field and the command line
 
     def action_add(self):
+        if (self.current if self.grid else self.view) == "reading":  # a in Reading saves a link
+            self.open_prompt("/read ")
+            return
         self.focus_panel("todos")
         self.home.query_one("#add", Input).focus()
 

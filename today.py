@@ -198,7 +198,22 @@ def tool_calls(events):
                 body = part.get("content")
                 if isinstance(body, list):
                     body = "".join(x.get("text", "") for x in body)
+                if body and body.lstrip().startswith("<persisted-output>"):
+                    body = full_output(event.get("tool_use_result"))
                 yield use["name"], use["input"], not part.get("is_error"), body or ""
+
+
+def full_output(result):
+    """Claude Code replaces a large tool result with a short preview of a saved file.
+
+    The stream event still carries the whole result in tool_use_result; use that.
+    """
+    body = result.get("content") if isinstance(result, dict) else result
+    if isinstance(body, list):
+        body = "".join(x.get("text", "") for x in body if isinstance(x, dict))
+    if not isinstance(body, str) or not body:
+        raise RuntimeError("A large tool result came back without its full text.")
+    return body
 
 
 def ask_claude(notes):
