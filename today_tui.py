@@ -3,7 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["textual>=6,<9"]
 # ///
-"""Start My Day: a sidebar of views (Home, Today, To-dos, Email, Reading, Hacker News and a
+"""Start My Day: a sidebar of views (Home, Today, To-dos, Email, Reading, News and a
 four-panel Dashboard) with the chosen one filling the right side.
 
 Narrow terminals (a phone) swap the sidebar for a tab strip.
@@ -68,7 +68,7 @@ VIEWS = {
     "todos": ("3", "To-dos", "+" if ASCII else "✓", "To-do"),
     "email": ("4", "Email", "@" if ASCII else "✉", "Mail"),
     "reading": ("5", "Reading", "=" if ASCII else "≡", "Read"),
-    "news": ("6", "Hacker News", "Y", "HN"),
+    "news": ("6", "News", "N" if ASCII else "✦", "News"),
     "dashboard": ("7", "Dashboard", "#" if ASCII else "▦", "Dash"),
     "runs": ("8", "Runs", "R" if ASCII else "↻", "Runs"),
 }
@@ -86,14 +86,14 @@ COMMANDS = {
     "/sync": "the same as /refresh",
     "/layout": "reset panel sizes",
     "/home": "the Home screen",
-    "/news": "Hacker News",
+    "/news": "Hacker News, ZeroHedge, the Wolves and NBA news",
     "/keys": "every key",
     "/quit": "close the app",
 }
 HELP = """\
 VIEWS
   1-8     Home, Today, To-dos, Email, Reading,
-          Hacker News, Dashboard, Runs
+          News, Dashboard, Runs
   tab     between the sidebar and a view
   m       hide / show the sidebar
   [  ]    narrower / wider sidebar
@@ -101,9 +101,9 @@ VIEWS
   {  }    shorter / taller top panel
   =       reset sizes (or drag the gaps)
   click a Home card to open its view
-HACKER NEWS
-  enter   open the story
-  c       open its comments
+NEWS (Hacker News, ZeroHedge, Wolves, NBA)
+  enter   open the story or game
+  c       open its comments (Hacker News)
 TO-DOS
   a       add (fri, #home, *, a; b)
           (in Reading: save a link)
@@ -454,13 +454,15 @@ class Panel(Vertical):
 class Card(Static):
     """A Home card. A click opens its view."""
 
-    def __init__(self, id, target):
+    def __init__(self, id, target, section=None):
         super().__init__(id=id, classes="card")
-        self.target = target
+        self.target, self.section = target, section
 
     def on_click(self, event):
         event.stop()
         self.app.action_show(self.target)
+        if self.section:
+            self.app.go_to_section(self.section)
 
 
 class Divider(Widget):
@@ -536,6 +538,12 @@ class Table(DataTable):
         super().__init__(id=id, cursor_type="row", show_cursor=True)
         self.kinds = []  # what each row is; "head" rows are skipped by the cursor
         self.last_row = 0
+
+    def on_resize(self, event):
+        """The News table is drawn to fit its width: draw it again once it has its real size
+        (it is drawn while hidden, at no width, when another view is showing)."""
+        if self.id == "hn" and event.size.width and self.app.screen_stack:
+            self.app.call_after_refresh(self.app.show_news)
 
     async def _on_click(self, event):
         """One tap acts on a row, as on a phone; DataTable alone wants two.
@@ -628,6 +636,8 @@ class Today(App):
             background: $surface 40%; padding: 0 1; margin-right: 1; border-title-color: $accent; }
     .card:hover { border: round $accent; background: $surface; }
     #card-news { width: 100%; margin-right: 0; }
+    #card-wolves { width: 2fr; }
+    #card-nba { width: 3fr; }
     #home.narrow .row { layout: vertical; }
     #home.narrow .card { width: 100%; margin: 0 0 1 0; }
     #home.narrow .day { width: 1fr; margin: 0; }
@@ -644,7 +654,6 @@ class Today(App):
     #add:focus { background: $accent 20%; }
     #add.editing { background: $warning 20%; }
     #todo-alert { height: auto; }
-    #news-status { height: auto; color: $text-muted; }
 
     #toolbar { height: 1; margin-bottom: 1; }
     #toolbar Button { margin-right: 1; min-width: 0; width: auto; }
@@ -714,6 +723,7 @@ class Today(App):
         self.links, self.events, self.built, self.reading = [], [], None, ""
         self.page_words = ""
         self.top3, self.stories, self.feeds = [], [], feeds.load()
+        self.news_rows = []  # what each row of the News table opens (None for headings)
         self.who = first_name()
         self.sizes = {"left": None, "today": None, "todos": None, "sidebar": None,
                       "sidebar_hidden": False}
@@ -766,9 +776,11 @@ class Today(App):
                         yield Card("card-day", "todos")
                         yield Card("card-inbox", "email")
                     with Horizontal(classes="row"):
+                        yield Card("card-wolves", "news", "wolves")
+                        yield Card("card-nba", "news", "nba")
+                    with Horizontal(classes="row"):
                         yield Card("card-news", "news")
                 with Panel("news"):
-                    yield Static(id="news-status")
                     yield Table("hn")
                 with Panel("runs"):
                     with VerticalScroll(id="runs-scroll", can_focus=True):
@@ -812,7 +824,9 @@ class Today(App):
         self.query_one("#card-top3").border_title = "Top 3"
         self.query_one("#card-day").border_title = "Today's to-dos"
         self.query_one("#card-inbox").border_title = "Inbox"
-        self.query_one("#card-news").border_title = "Hacker News"
+        self.query_one("#card-news").border_title = "News"
+        self.query_one("#card-wolves").border_title = "Timberwolves"
+        self.query_one("#card-nba").border_title = "NBA news"
         self.query_one("#nav").border_title = "Start My Day"
         self.layout_for(self.size.width)
         self.show_page()
@@ -823,7 +837,7 @@ class Today(App):
         self.set_interval(60, self.tick_minute)  # clock, greeting and "late" labels follow the time
         if MOTION:
             self.set_interval(2, self.animate)
-        self.set_interval(30 * 60, self.refresh_feeds)
+        self.set_interval(5 * 60, self.refresh_feeds)  # only stale feeds are fetched
         self.refresh_feeds()
         if cleanup.busy():
             self.notify("An email delete or undo is still running.")
@@ -1336,7 +1350,7 @@ class Today(App):
         return max(20, width or self.size.width - 6)
 
     def fill_table(self, table, columns, rows):
-        """Rebuild a table: columns are [(label, width)], rows are (key, kind, cells)."""
+        """Rebuild a table: columns are [(label, width)], rows are (key, kind, cells[, height])."""
         at, key = table.cursor_row, None
         if table.row_count and 0 <= at < table.row_count:
             key = table.coordinate_to_cell_key((at, 0)).row_key.value
@@ -1345,17 +1359,18 @@ class Today(App):
             table.add_column(Text(label, style=f"bold {MUTED}"), width=width, key=str(index))
         # the same email can sit in two sections (to handle, and unread); keys must be unique
         seen, unique = {}, []
-        for row_key, kind, cells in rows:
+        for row_key, kind, cells, *height in rows:
             seen[row_key] = seen.get(row_key, 0) + 1
-            unique.append((row_key if seen[row_key] == 1 else f"{row_key}#{seen[row_key]}", kind, cells))
+            unique.append((row_key if seen[row_key] == 1 else f"{row_key}#{seen[row_key]}", kind, cells,
+                           height[0] if height else 1))
         rows = unique
         table.kinds = []
-        for row_key, kind, cells in rows:
-            table.add_row(*cells, key=row_key, height=1)
+        for row_key, kind, cells, height in rows:
+            table.add_row(*cells, key=row_key, height=height)
             table.kinds.append(kind)
         if not rows:
             return
-        keys = [row_key for row_key, _, _ in rows]
+        keys = [row[0] for row in rows]
         target = keys.index(key) if key in keys else min(at, len(rows) - 1)
         usable = [i for i, kind in enumerate(table.kinds) if kind != "head"]
         if usable:
@@ -1599,17 +1614,35 @@ class Today(App):
 
     def highlighted_story(self):
         index = self.home.query_one("#hn", Table).cursor_row
-        return self.stories[index] if self.stories and index is not None and index < len(self.stories) else None
+        return self.news_rows[index] if index is not None and 0 <= index < len(self.news_rows) else None
 
     def action_comments(self):
         story = self.highlighted_story()
-        if story:
+        if story and story.get("discussion"):
             self.open_link(story["discussion"])
+        elif story:
+            self.notify("Only Hacker News stories have comments here.")
+
+    def go_to_section(self, key):
+        """Put the News cursor on the first row of a section (wolves, nba or a site), once the
+        view has its size and the table is redrawn."""
+        self.call_after_refresh(self.place_news_cursor, key)
+
+    def place_news_cursor(self, key):
+        table = self.home.query_one("#hn", Table)
+        try:
+            head = table.get_row_index(f"h:{key}")
+        except Exception:
+            return
+        target = next((i for i in range(head + 1, len(table.kinds)) if table.kinds[i] != "head"), None)
+        if target is not None:
+            table.last_row = target
+            table.move_cursor(row=target, animate=False)
 
     def action_open(self):
         if self.focused and self.focused.id == "hn":
             story = self.highlighted_story()
-            if story:
+            if story and story.get("url"):
                 self.open_link(story["url"])
             return
         if self.focused and self.focused.id == "links":
@@ -2022,7 +2055,7 @@ class Today(App):
         except (IndexError, ValueError):
             return {"failed": (lines[-1] if lines else "no answer")[:300]}
 
-    # ----- feeds, Hacker News and Home
+    # ----- feeds, News and Home
 
     @work(thread=True, exclusive=True, group="feeds")
     def refresh_feeds(self, force=False):
@@ -2034,8 +2067,11 @@ class Today(App):
         if self.screen_stack:
             self.show_feeds()
 
+    def feed_data(self, name):
+        return (self.feeds.get(name) or {}).get("data")
+
     def show_feeds(self):
-        self.stories = ((self.feeds.get("hn") or {}).get("data")) or []
+        self.stories = self.feed_data("hn") or []
         self.show_news()
         self.show_home()
         self.show_side_weather()
@@ -2055,46 +2091,105 @@ class Today(App):
         return ""
 
     def show_side_weather(self):
+        """The weather under the sidebar, then the Wolves' next game."""
         weather = self.forecast()
         box = self.home.query_one("#side-weather", Static)
         if not weather:
-            box.update(Text(f"weather {self.feed_status('weather')}", style=MUTED))
-            return
-        today_ = weather["days"][0]
-        now = weather["now"]
-        box.update(Text.assemble((f"{feeds.icon(now['kind'])} ", WARN), (f"{now['temp']}°", "bold"),
-                                 (f"  {today_['high']}°/{today_['low']}°", MUTED),
-                                 "\n", ("Minneapolis", MUTED), "\n", (now["kind"], MUTED)))
+            words = Text(f"weather {self.feed_status('weather')}", style=MUTED)
+        else:
+            today_ = weather["days"][0]
+            now = weather["now"]
+            words = Text.assemble((f"{feeds.icon(now['kind'])} ", WARN), (f"{now['temp']}°", "bold"),
+                                  (f"  {today_['high']}°/{today_['low']}°", MUTED),
+                                  "\n", ("Minneapolis", MUTED), "\n", (now["kind"], MUTED))
+        wolves = self.feed_data("wolves")
+        if wolves and wolves["next"]:
+            game = wolves["next"][0]
+            words.append_text(Text.assemble("\n\n", ("Wolves ", f"bold {LABEL}"), (wolves["record"], MUTED),
+                                            "\n", (feeds.game_line(game), WARN if game["state"] == "in" else "")))
+            if game["state"] != "in":
+                words.append(f"\n{feeds.game_day(game)}", MUTED)
+        box.update(words)
+
+    def news_status(self, key):
+        status = self.feed_status(key)
+        return Text(f"  {status}", style=MUTED) if status else Text("")
+
+    def story_cells(self, number, story, width, now):
+        """Two lines: the title and its site, then points, author and age."""
+        host = urlsplit(story["url"]).netloc.removeprefix("www.")
+        first = fit(story["title"], width - cell_len(host) - 4, "bold")
+        first.append(f"  ({host})", MUTED)
+        facts = []
+        if story.get("points") is not None:
+            facts += [f"{story['points']} points", f"{story['comments']} comments"]
+        if story.get("by"):
+            facts.append(f"by {story['by']}")
+        if story.get("time"):
+            facts.append(feeds.age(now - story["time"]))
+        second = Text(" · ".join(facts), style=MUTED)
+        second.truncate(width, overflow="ellipsis")
+        return [Text(f"{number}.", style=ACCENT), Text("\n").join([first, second])]
+
+    def game_cells(self, game, width):
+        """Two lines: the result or matchup, then when and on what channel."""
+        state = game["state"]
+        mark, colour = (("W", OK) if game["won"] else ("L", ERROR)) if state == "post" else \
+            (("●", WARN) if state == "in" else ("·", MUTED))
+        first = fit(feeds.game_line(game).removeprefix(f"{mark} "), width, "bold")
+        when = feeds.game_day(game) if state != "in" else "on now"
+        second = fit(" · ".join(w for w in (when, game["tv"]) if w), width, MUTED)
+        return [Text(mark, style=f"bold {colour}"), Text("\n").join([first, second])]
 
     def show_news(self):
+        """The News view: each site, then the Timberwolves' games, then NBA news."""
         table = self.home.query_one("#hn", Table)
-        width = self.table_width(table)
-        status = self.feed_status("hn")
-        notice = self.home.query_one("#news-status", Static)
-        notice.update(status)
-        notice.display = bool(status)
-        self.home.query_one("#news").border_subtitle = "top 5 · enter opens · c comments"
-        columns = [("", 3), ("STORY", max(10, width - 3 - 4 - 1))]
-        rows, now = [], time.time()
-        for number, story in enumerate(self.stories, 1):
-            host = urlsplit(story["url"]).netloc.removeprefix("www.")
-            first = fit(story["title"], columns[1][1] - cell_len(host) - 3, "bold")
-            first.append(f"  ({host})", MUTED)
-            second = Text(f"{story['points']} points · {story['comments']} comments · "
-                          f"by {story['by']} · {feeds.age(now - story['time'])}", style=MUTED)
-            second.truncate(columns[1][1], overflow="ellipsis")
-            rows.append((f"s:{number}", "story", [Text(f"{number}.", style=ACCENT),
-                                                  Text("\n").join([first, second])]))
-        table.clear(columns=True)
-        for index, (label, size) in enumerate(columns):
-            table.add_column(Text(label, style=f"bold {MUTED}"), width=size, key=str(index))
-        table.kinds = []
-        for key, kind, cells in rows:
-            table.add_row(*cells, key=key, height=2)
-            table.kinds.append(kind)
-        if not rows:
-            table.add_row(Text(""), Text("No stories yet.", style=MUTED), key="empty")
-            table.kinds = ["empty"]
+        width = max(10, self.table_width(table) - 3 - 4 - 1)
+        self.home.query_one("#news").border_subtitle = "enter opens · c comments"
+        rows, opens, now = [], [], time.time()
+
+        def head(key, title, extra=None):
+            label = Text(title, style=f"bold {ACCENT}")
+            if extra:
+                label.append_text(extra)
+            gap = bool(rows)
+            rows.append((f"h:{key}", "head", [Text(""), Text("\n").join([Text(""), label]) if gap else label],
+                         2 if gap else 1))
+            opens.append(None)
+
+        def note(key, words):
+            rows.append((f"n:{key}", "note", [Text(""), Text(words, style=MUTED)], 1))
+            opens.append(None)
+
+        sections = [(key, name, self.feed_data(key) or []) for key, name, _ in feeds.SITES]
+        sections.insert(len(feeds.SITES), ("wolves", "Timberwolves", None))
+        sections.append(("nba", "NBA news", self.feed_data("nba") or []))
+        for key, name, items in sections:
+            if key == "wolves":
+                wolves = self.feed_data("wolves")
+                summary = Text(f"  {wolves['record']} · {wolves['standing']}".rstrip(" ·"), style=MUTED) \
+                    if wolves else Text("")
+                head(key, name, summary + self.news_status(key))
+                if not wolves:
+                    note(key, "No schedule yet.")
+                    continue
+                for part, games in (("last", wolves["last"]), ("next", wolves["next"])):
+                    rows.append((f"h:wolves-{part}", "head",
+                                 [Text(""), Text("Last 3" if part == "last" else "Next 3", style=LABEL)], 1))
+                    opens.append(None)
+                    for index, game in enumerate(games):
+                        rows.append((f"g:{part}:{index}", "game", self.game_cells(game, width), 2))
+                        opens.append({"url": game["url"]})
+                continue
+            head(key, name, self.news_status(key))
+            if not items:
+                note(key, "No stories yet.")
+            for number, story in enumerate(items, 1):
+                rows.append((f"s:{key}:{number}", "story", self.story_cells(number, story, width, now), 2))
+                opens.append(story)
+        self.news_rows = opens
+        self.fill_table(table, [("", 3), ("", width)], rows)
+        table.show_header = False
 
     def show_hero(self):
         hero = self.home.query_one("#hero", Static)
@@ -2177,17 +2272,65 @@ class Today(App):
                               (f"{junk}", "bold"), " junk", ("  · s marks it all", MUTED) if junk else "")
         home.query_one("#card-inbox", Static).update(inbox)
 
-        news = Text()
         width = max(20, (home.query_one("#card-news").size.width or 60) - 4)
-        for number, story in enumerate(self.stories[:3], 1):
-            host = urlsplit(story["url"]).netloc.removeprefix("www.")
-            line = Text.assemble((f"{number}. ", ACCENT), story["title"], (f"  ({host})", MUTED))
-            line.truncate(width, overflow="ellipsis")
-            news.append_text(line)
-            if number < min(3, len(self.stories)):
-                news.append("\n")
-        home.query_one("#card-news", Static).update(news or Text(self.feed_status("hn"), style=MUTED))
+        blocks = []
+        for key, name, _ in feeds.SITES:
+            block = Text(name, style=f"bold {LABEL}")
+            stories = self.feed_data(key) or []
+            if not stories:
+                block.append(f"  {self.feed_status(key) or 'nothing yet'}", MUTED)
+            for number, story in enumerate(stories[:3], 1):
+                host = urlsplit(story["url"]).netloc.removeprefix("www.")
+                line = Text.assemble((f"{number}. ", ACCENT), story["title"], (f"  ({host})", MUTED))
+                line.truncate(width, overflow="ellipsis")
+                block.append("\n")
+                block.append_text(line)
+            blocks.append(block)
+        home.query_one("#card-news", Static).update(Text("\n").join(blocks))
+        self.show_wolves_card()
+        self.show_nba_card()
         self.show_hero()
+
+    def show_wolves_card(self):
+        card = self.home.query_one("#card-wolves", Static)
+        wolves = self.feed_data("wolves")
+        card.border_title = f"Timberwolves · {wolves['record']}" if wolves and wolves["record"] else "Timberwolves"
+        if not wolves:
+            card.update(Text(self.feed_status("wolves") or "loading…", style=MUTED))
+            return
+        width = max(20, (card.size.width or 40) - 4)
+        out = Text()
+        for part, games in (("Last 3", wolves["last"]), ("Next 3", wolves["next"])):
+            if out:
+                out.append("\n")
+            out.append(part, f"bold {LABEL}")
+            for game in games:
+                state = game["state"]
+                colour = (OK if game["won"] else ERROR) if state == "post" else WARN if state == "in" else ""
+                line = Text(f"{feeds.game_line(game):<16}", style=colour)
+                if state != "in":
+                    line.append(f" {feeds.game_day(game)}", MUTED)
+                line.truncate(width, overflow="ellipsis")
+                out.append("\n")
+                out.append_text(line)
+            if not games:
+                out.append("\nnone scheduled", MUTED)
+        card.update(out)
+
+    def show_nba_card(self):
+        card = self.home.query_one("#card-nba", Static)
+        stories = self.feed_data("nba") or []
+        if not stories:
+            card.update(Text(self.feed_status("nba") or "loading…", style=MUTED))
+            return
+        width = max(20, (card.size.width or 50) - 4)
+        lines = []
+        for number, story in enumerate(stories[:5], 1):
+            line = Text.assemble((f"{number}. ", ACCENT), story["title"])
+            line.truncate(width, overflow="ellipsis")
+            lines.append(line)
+        lines.append(Text("click to open · 6 for News", style=MUTED))
+        card.update(Text("\n").join(lines))
 
     # ----- links and syncing
 

@@ -6,7 +6,8 @@
   /today  /todos  /read            a short answer back; /todos has buttons to tick, star, snooze
   /remind 3pm call dentist         a reminder (also: remind me to ... at 3pm); /reminders lists them
   /email                           today's emails to handle: open, make a to-do, or trash (confirmed)
-  /hn  /weather                    Hacker News and the forecast
+  /hn  /news  /weather             Hacker News, the other news sites, and the forecast
+  /wolves                          Timberwolves results and next games, with NBA news
   /undo                            offers to take back the newest change
   text with to-dos in it           the to-dos are listed to tick and add (chat is skipped)
   anything else                    asked about first: buttons offer To-do, Note or Ignore
@@ -27,6 +28,7 @@ from datetime import date, datetime
 
 import actions
 import cleanup
+import feeds
 import reading_list
 import reminders
 import texts
@@ -38,13 +40,14 @@ HELP = ("Send a link to save it to read later. Or start with:\n"
         "/today  /todos  /read  to see your day. /todos and /read have buttons.\n"
         "/undo takes back the newest change.\n"
         "/remind 3pm call dentist sets a reminder; /reminders lists them.\n"
-        "/email shows emails to handle. /hn and /weather. Reply to a to-do I added to change it.\n"
+        "/email shows emails to handle. /hn, /news, /wolves and /weather. Reply to a to-do I added to change it.\n"
         "Send or paste texts: I list just the to-dos to tick and add.\n"
         "Anything else, I'll ask what to do with it.")
 COMMANDS = [("today", "Today at a glance"), ("todos", "Open to-dos, with buttons"),
             ("read", "Reading list, with buttons"), ("undo", "Undo the newest change"), ("remind", "Set a reminder: /remind 3pm call dentist"),
             ("reminders", "Reminders waiting"), ("email", "Emails to handle"),
-            ("hn", "Top Hacker News stories"), ("weather", "The forecast"), ("help", "What I can do")]
+            ("hn", "Top Hacker News stories"), ("news", "ZeroHedge and other sites"),
+            ("wolves", "Timberwolves scores, games and NBA news"), ("weather", "The forecast"), ("help", "What I can do")]
 MAX_ITEMS = 10  # to-dos shown with buttons at once
 MAX_LINKS = 8
 MAX_EMAILS = 6
@@ -198,6 +201,38 @@ def hn_text():
     return "\n".join(lines) or f"No stories yet. {esc(data['error'] or '')}".strip()
 
 
+def link(url, words):
+    return f'<a href="{html.escape(url, quote=True)}">{esc(words)}</a>' if url else esc(words)
+
+
+def news_text():
+    data = actions.run("news_sites", DOOR)
+    blocks = []
+    for site in data["sites"]:
+        lines = [f"<b>{esc(site['name'])}</b>"]
+        lines += [f"{n}. {link(s['url'], s['title'])}" for n, s in enumerate(site["stories"], 1)]
+        if not site["stories"]:
+            lines.append(f"No stories yet. {esc(site['error'] or '')}".strip())
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) or "No news sites set up."
+
+
+def wolves_text():
+    data = actions.run("timberwolves", DOOR)
+    team = data["team"]
+    if not team:
+        return f"No Timberwolves schedule yet. {esc(data['error'] or '')}".strip()
+    lines = [f"<b>Timberwolves</b> {esc(team['record'])} · {esc(team['standing'])}".rstrip(" ·"), "", "<b>Last 3</b>"]
+    lines += [f"{link(g['url'], feeds.game_line(g))} · {esc(feeds.game_day(g))}" for g in team["last"]]
+    lines += ["", "<b>Next 3</b>"]
+    lines += [link(g["url"], feeds.game_line(g)) + ("" if g["state"] == "in" else f" · {esc(feeds.game_day(g))}")
+              + (f" · {esc(g['tv'])}" if g["tv"] else "") for g in team["next"]]
+    if data["nba_news"]:
+        lines += ["", "<b>NBA news</b>"]
+        lines += [f"{n}. {link(s['url'], s['title'])}" for n, s in enumerate(data["nba_news"], 1)]
+    return "\n".join(lines)
+
+
 def weather_text():
     data = actions.run("weather", DOOR)
     found = data["data"] or {}
@@ -330,6 +365,10 @@ def respond(text):
             return email_view()
         if command == "/hn":
             return Reply(hn_text())
+        if command == "/news":
+            return Reply(news_text())
+        if command == "/wolves":
+            return Reply(wolves_text())
         if command == "/weather":
             return Reply(weather_text())
         if command == "/remind" or (command == "remind" and rest.lower().startswith("me")):

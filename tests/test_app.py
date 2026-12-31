@@ -34,6 +34,37 @@ SAMPLE_W = feeds.parse_weather({"daily": {"time": ["2026-11-29", "2026-11-30", "
 feeds.hacker_news = lambda: SAMPLE_HN
 feeds.weather = lambda: SAMPLE_W
 
+
+def sample_game(day, mine, theirs, home, us=None, them=None, state="post"):
+    side = lambda team, id, where, score, won: {"id": id, "homeAway": where, "winner": won,
+        "team": {"abbreviation": team}, **({"score": {"value": score}} if score is not None else {})}
+    return {"date": day, "links": [{"rel": ["summary", "desktop", "event"], "href": f"https://espn.example/{theirs}"}],
+            "competitions": [{"status": {"type": {"completed": state == "post", "state": state, "shortDetail": "Q3 4:12"}},
+                              "broadcasts": [{"media": {"shortName": "NBA TV"}}],
+                              "competitors": [side(mine, "16", "home" if home else "away", us, (us or 0) > (them or 0)),
+                                              side(theirs, "9", "away" if home else "home", them, (them or 0) > (us or 0))]}]}
+SAMPLE_SCHEDULE = {"team": {"id": "16", "recordSummary": "22-12", "standingSummary": "1st in Northwest Division"},
+    "events": [sample_game("2026-12-20T01:00Z", "MIN", "LAL", True, 99, 90),
+               sample_game("2026-12-26T01:00Z", "MIN", "OKC", True, 107, 114),
+               sample_game("2026-12-28T01:30Z", "MIN", "GS", False, 104, 105),
+               sample_game("2026-12-29T03:30Z", "MIN", "DEN", False, 113, 101),
+               sample_game("2099-01-03T00:00Z", "MIN", "IND", False, state="pre"),
+               sample_game("2099-01-04T00:00Z", "MIN", "SA", True, state="pre"),
+               sample_game("2099-01-06T00:00Z", "MIN", "PHX", True, state="pre"),
+               sample_game("2099-01-08T00:00Z", "MIN", "BOS", True, state="pre")]}
+SAMPLE_WOLVES = feeds.parse_schedule(SAMPLE_SCHEDULE)
+SAMPLE_NBA = feeds.parse_nba_news({"articles": [
+    {"headline": "A preview", "links": {"web": {"href": "http://www.espn.com/nba/preview?gameId=1"}}},
+    {"headline": "Other sport", "links": {"web": {"href": "https://www.espn.com/nfl/story/_/id/2/x"}}},
+    {"headline": "Wolves win big", "published": "2026-12-31T12:00:00Z",
+     "links": {"web": {"href": "https://www.espn.com/nba/story/_/id/1/wolves"}}}]})
+SAMPLE_ZH = feeds.parse_feed(b"""<?xml version="1.0"?><rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>
+<item><title>Markets  slide</title><link>https://www.zerohedge.com/markets/slide</link><dc:creator>Tyler Durden</dc:creator>
+<pubDate>Thu, 31 Dec 2026 13:23:59 +0000</pubDate></item><item><title>No link</title></item></channel></rss>""")
+feeds.wolves = lambda: SAMPLE_WOLVES
+feeds.nba_news = lambda: SAMPLE_NBA
+feeds.rss = lambda url: SAMPLE_ZH
+
 assert str(today.OUTPUT_DIR).startswith(str(home))
 sent = []
 cleanup.send = sent.append
@@ -102,15 +133,36 @@ async def main():
         assert app.view == "home" and app.focused.id == "home" and not app.narrow
         await until(pilot, lambda: len(app.stories) == 5)
         assert "Story number 1" in str(app.query_one("#card-news").render())
+        await until(pilot, lambda: app.feed_data("wolves"))
+        assert "Markets slide" in str(app.query_one("#card-news").render())
+        wolves_card = str(app.query_one("#card-wolves").render())
+        assert "W 113-101 @ DEN" in wolves_card and "L 107-114 vs OKC" in wolves_card and "LAL" not in wolves_card
+        assert "@ IND" in wolves_card and "BOS" not in wolves_card, wolves_card
+        assert app.query_one("#card-wolves").border_title == "Timberwolves · 22-12"
+        assert "Wolves win big" in str(app.query_one("#card-nba").render())
+        assert "Wolves 22-12" in str(app.query_one("#side-weather").render())
         assert "28°" in str(app.query_one("#day0").render())
         assert "Rust" not in str(app.query_one("#card-top3").render())
         # a Home card opens its view; the sidebar opens views by click and by keys
         await pilot.click("#card-inbox"); await pilot.pause()
         assert app.view == "email" and app.focused.id == "mail"
-        await pilot.click("#nav", offset=(4, 6)); await pilot.pause()  # "Hacker News"
+        await pilot.click("#nav", offset=(4, 6)); await pilot.pause()  # "News"
         assert app.view == "news" and app.focused.id == "hn", app.view
         await pilot.press("enter"); assert opened[-1] == "https://www.site1.com/a"
         await pilot.press("down", "c"); assert opened[-1].endswith("item?id=2")
+        # the Wolves card lands on the newest result; Enter opens the game page
+        await pilot.press("1"); await pilot.pause()
+        await pilot.click("#card-wolves"); await pilot.pause()
+        assert app.view == "news" and app.focused.id == "hn"
+        await pilot.press("enter"); assert opened[-1] == "https://espn.example/DEN", opened[-1]
+        await pilot.press("1"); await pilot.pause()
+        await pilot.click("#card-nba"); await pilot.pause()
+        await pilot.press("enter"); assert opened[-1] == "https://www.espn.com/nba/story/_/id/1/wolves"
+        count = len(opened)
+        await pilot.press("c"); assert len(opened) == count  # no comments outside Hacker News
+        await pilot.press("1"); await pilot.pause()
+        await pilot.click("#nav", offset=(4, 6)); await pilot.pause()
+        app.go_to_section("hn"); await pilot.press("down", "c"); assert opened[-1].endswith("item?id=2")
         # in a Rex session on the VM, Enter asks the Rex app on the Mac to open the link
         rex_opened, real = [], (today_tui.in_remote_rex, today_tui.rex_open_url)
         today_tui.in_remote_rex = lambda: True
@@ -380,6 +432,26 @@ async def main():
     def broken(): raise OSError("no network")
     cached = feeds.refresh(force=True, fetchers={"hn": broken})
     assert cached["hn"]["data"] == SAMPLE_HN and cached["hn"]["error"] == "no network"
+    # the Wolves, NBA news and RSS sites
+    assert [g["opponent"] for g in SAMPLE_WOLVES["last"]] == ["DEN", "GS", "OKC"]
+    assert [g["opponent"] for g in SAMPLE_WOLVES["next"]] == ["IND", "SA", "PHX"]
+    assert feeds.game_line(SAMPLE_WOLVES["last"][0]) == "W 113-101 @ DEN"
+    assert feeds.game_line(SAMPLE_WOLVES["next"][1]) == "vs SA"
+    assert SAMPLE_WOLVES["next"][0]["tv"] == "NBA TV" and SAMPLE_WOLVES["record"] == "22-12"
+    on_now = feeds.parse_schedule({"team": {"id": "16"}, "events": [
+        sample_game("2026-12-31T21:00Z", "MIN", "DEN", True, 54, 50, state="in")]})
+    assert feeds.game_line(on_now["next"][0]) == "LIVE 54-50 vs DEN · Q3 4:12"
+    assert feeds.live({"wolves": {"data": on_now}}) and not feeds.live({"wolves": {"data": SAMPLE_WOLVES}})
+    assert [a["title"] for a in SAMPLE_NBA] == ["Wolves win big", "A preview"], SAMPLE_NBA
+    assert SAMPLE_ZH == [{"title": "Markets slide", "url": "https://www.zerohedge.com/markets/slide",
+                          "discussion": None, "points": None, "comments": None, "by": "Tyler Durden",
+                          "time": 1798723439.0}], SAMPLE_ZH
+    atom = feeds.parse_feed(b"""<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>A</title>
+        <link href="https://a.example/1"/><updated>2026-12-31T10:00:00Z</updated><author><name>Ann</name></author></entry></feed>""")
+    assert atom[0]["url"] == "https://a.example/1" and atom[0]["by"] == "Ann" and atom[0]["time"] > 0
+    calls_ = []
+    feeds.refresh(force=True, only=("nba",), fetchers={"hn": lambda: calls_.append("hn"), "nba": lambda: calls_.append("nba") or []})
+    assert calls_ == ["nba"], calls_
     import art
     for width in (30, 64, 120):
         for hour in (3, 7, 12, 17):

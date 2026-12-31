@@ -2,7 +2,7 @@
 
   python3 workflows/run.py list
   python3 workflows/run.py morning          build today's briefing, then refresh the feeds
-  python3 workflows/run.py feeds            refresh weather and Hacker News if stale
+  python3 workflows/run.py feeds            refresh weather, news sites, Wolves and NBA news if stale
   python3 workflows/run.py wrap_up          save an end-of-day page: done, still open, to read
   python3 workflows/run.py gmail            check that the Gmail sign-in still works
   python3 workflows/run.py install-cron     add the schedule below to your crontab

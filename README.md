@@ -71,7 +71,7 @@ This is a one-person tool, so a few settings are hard-coded for its owner. The s
 - **The briefing** (`today.py --build`) runs Claude Code headless (`claude -p`) with only the read-only Google Calendar and Gmail search tools allowed. Claude reads your calendars and writes the day's page as Markdown. Email lists are built from the raw tool results, never from Claude's wording.
 - **Changing email** (trash, restore) goes straight to the Gmail API with your own OAuth token. No model is involved, so email text cannot steer what gets deleted.
 - **Every action** the app, the phone bot, the schedule or Claude (via MCP) can take is defined once in `actions.py`. Each one is logged in the Runs view, and agents are only offered actions that can be undone.
-- **A schedule** (plain cron) builds the briefing on weekday mornings, refreshes weather and Hacker News, and saves an end-of-day wrap-up.
+- **A schedule** (plain cron) builds the briefing on weekday mornings, refreshes weather, the news sites and the team scores, and saves an end-of-day wrap-up.
 
 ### 1. What you need
 
@@ -98,6 +98,8 @@ Edit these before the first real run:
 |---|---|
 | `today.py`, `CALENDARS` | Your calendars. `"primary"` is your main one; add others by their ID (Google Calendar → the calendar's settings → *Integrate calendar* → Calendar ID). |
 | `feeds.py`, `WEATHER` | `latitude`, `longitude`, `timezone` and `temperature_unit` for your town. Open-Meteo needs no key. |
+| `feeds.py`, `SITES` | The news sites shown beside Hacker News: one line each, with the site's RSS or Atom feed. |
+| `feeds.py`, `SCHEDULE` | Your NBA team: change `16` (Minnesota Timberwolves) to your team's ESPN id. ESPN's public feed needs no key. |
 | `today.py`, `PROMPT` | Optional: how the briefing is written and what counts as a top-three item. |
 | `deploy/*.service` | The user name and paths (`/home/exedev/...`) if you run the bot as a service. |
 
@@ -119,7 +121,7 @@ uv run --script today_tui.py
 
 The first build also works out your own address and your frequent contacts from your sent mail (saved in `~/.local/share/today/contacts.json`), so it takes a minute or two. If a section fails, the page starts with a **Warning** line that says what went wrong. "Calendar not read" usually means a connector is off: run `claude`, then `/mcp`.
 
-At this point the app can show your day, to-dos, reading list, Hacker News and weather, and list email. To pull in the latest information at any time, press `r` or click **⟳ Refresh** in the bottom-right corner. Press `?` in the app for every key.
+At this point the app can show your day, to-dos, reading list, news (Hacker News, ZeroHedge, NBA scores and news) and weather, and list email. To pull in the latest information at any time, press `r` or click **⟳ Refresh** in the bottom-right corner. Press `?` in the app for every key.
 
 ### 5. Let it change Gmail (optional)
 

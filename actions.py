@@ -4,7 +4,8 @@ Doors are the ways in: the app screen, the command line, Claude through the MCP 
 in-app chat, schedules and phone capture. Each action has a risk level, and each door may only
 run actions up to its own level:
 
-  read         look only: to-dos, reading list, today's summary, weather, Hacker News
+  read         look only: to-dos, reading list, today's summary, weather, Hacker News,
+               news sites, the Timberwolves and NBA news
   undoable     changes that undo reverses: add or tick a to-do, save a link
   destructive  trashing email: only from the app screen, after its confirmation dialog, or from
                the phone's own "Yes, trash it" tap (door "confirmed", that one action only)
@@ -179,14 +180,30 @@ def list_emails_to_handle():
 
 @action(READ, "Minneapolis weather: now and the next 3 days")
 def weather():
-    data = feeds.refresh().get("weather") or {}
+    data = feeds.refresh(only=("weather",)).get("weather") or {}
     return {"data": data.get("data"), "as_of": data.get("at"), "error": data.get("error")}
 
 
 @action(READ, "Top 5 Hacker News stories")
 def hacker_news():
-    data = feeds.refresh().get("hn") or {}
+    data = feeds.refresh(only=("hn",)).get("hn") or {}
     return {"stories": data.get("data") or [], "as_of": data.get("at"), "error": data.get("error")}
+
+
+@action(READ, "Latest stories from the other news sites (ZeroHedge and any added to feeds.SITES)")
+def news_sites():
+    data = feeds.refresh(only=[key for key, _, url in feeds.SITES if url])
+    return {"sites": [{"key": key, "name": name, "stories": (data.get(key) or {}).get("data") or [],
+                       "as_of": (data.get(key) or {}).get("at"), "error": (data.get(key) or {}).get("error")}
+                      for key, name, url in feeds.SITES if url]}
+
+
+@action(READ, "Minnesota Timberwolves: record, last 3 results with scores, next 3 games, NBA news")
+def timberwolves():
+    data = feeds.refresh(only=("wolves", "nba"))
+    wolves, nba = data.get("wolves") or {}, data.get("nba") or {}
+    return {"team": wolves.get("data"), "as_of": wolves.get("at"), "error": wolves.get("error"),
+            "nba_news": nba.get("data") or [], "nba_error": nba.get("error")}
 
 
 @action(READ, "Today at a glance: Top 3, what's left on the calendar, to-do and reading counts")

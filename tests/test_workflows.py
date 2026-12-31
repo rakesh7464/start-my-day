@@ -10,6 +10,10 @@ sys.path.insert(0, str(REPO / "workflows"))
 sys.dont_write_bytecode = True
 import run as workflows
 import actions, briefing, feeds, gmail_api, reading_list, telegram_bot, todo_list
+# the other feeds never touch the network in tests
+feeds.wolves = lambda: {"record": "1-0", "standing": "", "last": [], "next": []}
+feeds.nba_news = lambda: []
+feeds.rss = lambda url: []
 
 try:
     feeds.hacker_news = lambda: [{"title": "T"}]

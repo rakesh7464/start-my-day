@@ -103,7 +103,7 @@ try:
     ask = buttons(markups[sent.index((ME, mine[4]))])
     assert [label for label, _ in ask] == ["To-do", "Note", "Ignore"], ask
     assert menus and [c["command"] for c in menus[-1]] == [
-        "today", "todos", "read", "undo", "remind", "reminders", "email", "hn", "weather", "help"]
+        "today", "todos", "read", "undo", "remind", "reminders", "email", "hn", "news", "wolves", "weather", "help"]
     notes = (actions.OUTPUT_DIR / "notes").glob("*.md")
     assert "gate code changed" in next(notes).read_text()
 
@@ -305,6 +305,20 @@ try:
     message("/hn"); message("/weather"); bot.poll_once()
     assert replies()[-2] == '1. <a href="https://a.example/x?a=1&amp;b=2">A &lt;story&gt;</a> (5 pts, <a href="https://news.ycombinator.com/item?id=1">2 comments</a>)'
     assert replies()[-1] == "<b>Now:</b> 45° cloudy\nFri: 48°/42° rain, rain 89%"
+
+    # /news (the other sites) and /wolves
+    game = {"when": 0, "opponent": "DEN", "home": False, "state": "post", "us": 113, "them": 101, "won": True,
+            "detail": "12/28 - 9:30 PM", "tv": "", "url": "https://espn.example/g?a=1&b=2"}
+    feeds.save({"zh": {"at": 9e12, "data": [{"title": "Gold & <oil>", "url": "https://zh.example/a"}], "error": None},
+                "wolves": {"at": 9e12, "data": {"record": "22-12", "standing": "1st", "last": [game],
+                                                 "next": [{**game, "state": "pre", "home": True, "tv": "NBC", "url": ""}]}, "error": None},
+                "nba": {"at": 9e12, "data": [{"title": "Big trade", "url": "https://espn.example/n"}], "error": None}})
+    message("/news"); message("/wolves"); bot.poll_once()
+    assert replies()[-2] == '<b>ZeroHedge</b>\n1. <a href="https://zh.example/a">Gold &amp; &lt;oil&gt;</a>', replies()[-2]
+    assert replies()[-1] == ('<b>Timberwolves</b> 22-12 · 1st\n\n<b>Last 3</b>\n'
+                             '<a href="https://espn.example/g?a=1&amp;b=2">W 113-101 @ DEN</a> · 12/28 - 9:30 PM\n\n'
+                             '<b>Next 3</b>\nvs DEN · 12/28 - 9:30 PM · NBC\n\n'
+                             '<b>NBA news</b>\n1. <a href="https://espn.example/n">Big trade</a>'), replies()[-1]
 
     # texts passed on from someone else: only the lines that look like tasks are offered
     import texts
